@@ -1,35 +1,54 @@
 #!/bin/bash
-# Keep a MacBook running with the lid closed. Restores normal sleep on exit.
-# Usage: sudo bash closed-lid.sh [hours=4] [min_battery_percent=25]
-# Stop early: Ctrl-C.   Emergency reset: sudo pmset -a disablesleep 0
+#
+# closed-lid.sh - keep a MacBook running with the lid closed, for a limited time.
+#
+#   sudo bash closed-lid.sh [hours] [min_battery_percent]
+#
+#   hours                 how long to stay awake           (default 4)
+#   min_battery_percent   stop at this level when unplugged (default 25)
+#
+# Stop early:       Ctrl-C
+# Emergency reset:  sudo pmset -a disablesleep 0
+
+usage() { sed -n '3,12s/^# \{0,1\}//p' "$0"; }
+fail() { echo "$1" >&2; exit 1; }
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 
 HOURS="${1:-4}"
 MIN_BATT="${2:-25}"
 
-[[ "$(uname)" == "Darwin" ]] || { echo "macOS only."; exit 1; }
-[[ "$EUID" -eq 0 ]] || { echo "Run with sudo: sudo bash $0 [hours] [min_battery]"; exit 1; }
-[[ "$HOURS" =~ ^[1-9][0-9]*$ && "$MIN_BATT" =~ ^[0-9]+$ ]] || { echo "Use whole numbers, e.g. 4 25"; exit 1; }
-MIN_BATT=$((10#$MIN_BATT))
-(( MIN_BATT <= 100 )) || { echo "Battery percent must be 0-100."; exit 1; }
+# --- 1. Check everything before touching any setting ------------------------
+
+[[ "$HOURS" =~ ^[1-9][0-9]*$ && "$MIN_BATT" =~ ^[0-9]+$ ]] || fail "Use whole numbers, e.g. 4 25"
+MIN_BATT=$((10#$MIN_BATT))   # read "08" as 8, not as an octal number
+(( MIN_BATT <= 100 )) || fail "Battery percent must be 0-100."
+[[ "$(uname)" == "Darwin" ]] || fail "macOS only."
+[[ "$EUID" -eq 0 ]] || fail "Run with sudo: sudo bash $0 [hours] [min_battery_percent]"
+
+# --- 2. Make sure normal sleep comes back however the script ends -----------
 
 restore() { pmset -a disablesleep 0; echo "Normal sleep restored."; }
 trap restore EXIT
-trap 'exit 0' INT TERM HUP
+trap 'exit 0' INT TERM HUP   # Ctrl-C, kill, or closing the terminal window
 
-pmset -a disablesleep 1 || exit 1
-if ! pmset -g | grep -Eq 'SleepDisabled[[:space:]]+1'; then
-  echo "macOS did not accept the setting."; exit 1
-fi
+# --- 3. Turn off lid-close sleep, then confirm macOS accepted it ------------
+
+pmset -a disablesleep 1 || fail "Could not change the sleep setting."
+pmset -g | grep -Eq 'SleepDisabled[[:space:]]+1' || fail "macOS did not accept the setting."
 
 END=$(( $(date +%s) + HOURS * 3600 ))
 echo "Awake with lid closed for ${HOURS}h; stops at ${MIN_BATT}% on battery. Ctrl-C to stop."
+
+# --- 4. Check the clock and battery every 30 seconds ------------------------
 
 while (( $(date +%s) < END )); do
   STATUS="$(pmset -g batt)"
   LEVEL="$(grep -Eo '[0-9]+%' <<<"$STATUS" | head -1 | tr -d '%')"
   if grep -q "Battery Power" <<<"$STATUS" && [[ -n "$LEVEL" ]] && (( LEVEL <= MIN_BATT )); then
-    echo "Battery at ${LEVEL}%, stopping."; exit 0
+    echo "Battery at ${LEVEL}%, stopping."
+    exit 0
   fi
-  sleep 30 & wait $!
+  sleep 30 & wait $!   # waiting this way lets Ctrl-C take effect immediately
 done
 echo "Time is up."

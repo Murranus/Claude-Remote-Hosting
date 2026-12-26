@@ -17,7 +17,7 @@ check "low battery restores sleep" restored
 : > "$CALLS"; bash closed-lid.sh 1 025 >/dev/null
 check "leading zero in battery percent works" restored
 
-: > "$CALLS"; MOCK_SLEEP_DISABLED=0 bash closed-lid.sh 1 5 >/dev/null
+: > "$CALLS"; MOCK_SLEEP_DISABLED=0 bash closed-lid.sh 1 5 >/dev/null 2>&1
 check "setting refused by macOS restores sleep" restored
 
 for case in "low battery limit|5|Battery Power" "plugged in|25|AC Power"; do
@@ -31,7 +31,10 @@ done
 
 for args in "0 25" "abc 25" "4 101"; do
   read -r -a argv <<<"$args"
-  : > "$CALLS"; bash closed-lid.sh "${argv[@]}" >/dev/null
+  : > "$CALLS"; bash closed-lid.sh "${argv[@]}" >/dev/null 2>&1
   check "bad input '$args' changes nothing" untouched
 done
+: > "$CALLS"; HELP="$(bash closed-lid.sh --help)"
+check "--help changes nothing" untouched
+check "--help explains usage" grep -q "min_battery_percent" <<<"$HELP"
 exit "$FAILED"
