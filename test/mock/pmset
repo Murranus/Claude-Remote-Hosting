@@ -1,0 +1,7 @@
+#!/bin/bash
+# Stand-in for macOS pmset: records calls, reports a 20% battery.
+echo "pmset $*" >> "$CALLS"
+case "$*" in
+  "-g") echo " SleepDisabled		${MOCK_SLEEP_DISABLED:-1}" ;;
+  "-g batt") echo "Now drawing from '${MOCK_POWER:-Battery Power}'"; echo " -InternalBattery-0 20%; discharging" ;;
+esac
